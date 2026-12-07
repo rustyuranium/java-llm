@@ -1,0 +1,108 @@
+app/
+├── build.gradle                      application plugin, mainClass = 'org.app.Main'
+└── src/
+    ├── main/java/org/
+    │   ├── tokeniser/
+    │   │   ├── Tokeniser.java              public interface
+    │   │   ├── UnigramTokeniser.java       public final class
+    │   │   ├── UnigramTrainer.java         public final class
+    │   │   ├── TrainerConfig.java          public record
+    │   │   ├── Vocab.java                  public final class (reads/writes tokeniser.vocab)
+    │   │   ├── VocabSettings.java          public record
+    │   │   ├── SpecialTokens.java          public final class (adds USER, ASSISTANT, END)
+    │   │   ├── Normaliser.java             package-private final class
+    │   │   ├── VocabFormatException.java   public class, extends IOException
+    │   │   └── TrainingException.java      public class, extends RuntimeException
+    │   │
+    │   ├── math/
+    │   │   ├── Matrix.java                 public final class
+    │   │   ├── MathOps.java                public final class (static: softmax, gelu, ...)
+    │   │   └── Init.java                   public final class (static: weight init)
+    │   │
+    │   ├── nn/
+    │   │   ├── Parameter.java              public final class (value + gradient)
+    │   │   ├── Layer.java                  public interface
+    │   │   ├── Linear.java                 public final class
+    │   │   ├── Embedding.java              public final class
+    │   │   ├── LayerNorm.java              public final class
+    │   │   ├── Gelu.java                   public final class
+    │   │   ├── CausalSelfAttention.java    public final class
+    │   │   ├── FeedForward.java            public final class
+    │   │   ├── TransformerBlock.java       public final class
+    │   │   ├── CrossEntropyLoss.java       public final class (supports a loss mask)
+    │   │   ├── Optimizer.java              public interface
+    │   │   └── AdamW.java                  public final class
+    │   │
+    │   ├── lm/
+    │   │   ├── LanguageModel.java          public interface
+    │   │   ├── GPTConfig.java              public record
+    │   │   ├── GPTModel.java               public final class
+    │   │   ├── KvCache.java                package-private final class (add last)
+    │   │   ├── Sampler.java                public final class (temperature, top-k, top-p)
+    │   │   ├── GenerationConfig.java       public record
+    │   │   └── TextGenerator.java          public final class
+    │   │
+    │   ├── data/
+    │   │   ├── Role.java                   public enum (USER, ASSISTANT)
+    │   │   ├── Turn.java                   public record (role, text)
+    │   │   ├── Conversation.java           public record (list of turns)
+    │   │   ├── ChatTemplate.java           public final class (conversation → token ids + mask)
+    │   │   ├── Dataset.java                public interface (tokens + loss mask per split)
+    │   │   ├── TextDataset.java            public final class (pretraining text)
+    │   │   ├── ChatDataset.java            public final class (fine-tuning conversations)
+    │   │   ├── Batch.java                  public record (inputs, targets, lossMask)
+    │   │   ├── BatchLoader.java            public final class
+    │   │   ├── DataConfig.java             public record
+    │   │   └── Split.java                  public enum (TRAIN, VALIDATION)
+    │   │
+    │   ├── training/
+    │   │   ├── Trainer.java                public final class (one loop for both stages)
+    │   │   ├── TrainingConfig.java         public record
+    │   │   ├── TrainingListener.java       public interface
+    │   │   ├── LearningRateSchedule.java   public final class (warmup + cosine decay)
+    │   │   ├── Checkpoint.java             public final class (binary save/load of weights)
+    │   │   └── CheckpointFormatException.java  public class, extends IOException
+    │   │
+    │   ├── chat/
+    │   │   ├── ChatSession.java            public final class
+    │   │   └── ChatConfig.java             public record
+    │   │
+    │   ├── ui/
+    │   │   ├── MainWindow.java             public final class, extends JFrame
+    │   │   ├── ChatPanel.java              package-private final class
+    │   │   ├── TrainingPanel.java          package-private final class
+    │   │   ├── LossChart.java              package-private final class
+    │   │   └── UiTrainingListener.java     package-private final class (implements TrainingListener)
+    │   │
+    │   └── app/
+    │       ├── Main.java                   public final class
+    │       ├── Command.java                package-private enum
+    │       └── AppConfig.java              package-private record
+    │
+    └── test/java/org/                      mirrors main exactly
+        ├── tokeniser/   NormaliserTest, VocabTest, UnigramTokeniserTest, UnigramTrainerTest
+        ├── math/        MatrixTest, MathOpsTest, InitTest
+        ├── nn/          LinearTest, EmbeddingTest, LayerNormTest, GeluTest, CausalSelfAttentionTest,
+        │                FeedForwardTest, TransformerBlockTest, CrossEntropyLossTest, AdamWTest
+        ├── lm/          GptModelTest, SamplerTest, TextGeneratorTest
+        ├── data/        ChatTemplateTest, TextDatasetTest, ChatDatasetTest, BatchLoaderTest
+        ├── training/    TrainerTest, LearningRateScheduleTest, CheckpointTest
+        └── chat/        ChatSessionTest
+
+
+
+workspace/
+├── pretrain.txt        plain text for stage 1
+├── chat.txt            conversations for stage 2
+├── tokeniser.vocab     the trained tokeniser
+├── pretrained.ckpt     weights after pretraining
+└── chat.ckpt           weights after fine-tuning
+
+app → everything
+ui → chat, training
+chat → lm, data, tokeniser
+training → lm, nn, data
+lm → nn, math
+nn → math
+data → tokeniser
+tokeniser and math depend on nothing
