@@ -14,7 +14,7 @@ import java.util.Objects;
  * existing matrices in place.
  *
  * @author Kashinath Anoop
- * @since 1.0.0
+ * @since 0.1.0
  */
 public final class Matrix {
 
@@ -87,6 +87,28 @@ public final class Matrix {
     }
 
     /**
+     * Validates zero-based row and column coordinates against this matrix's
+     * dimensions and computes the corresponding flat row-major array index.
+     *
+     * @param r zero-based row index
+     * @param c zero-based column index
+     * @return the flat array index {@code r * this.cols + c}
+     * @throws InvalidIndexException if {@code r} or {@code c} is outside
+     *                               {@code [0, rows)} or {@code [0, cols)}
+     * @since 0.1.1
+     */
+    @Dangerous("Declares a checked exception on a package-private indexing helper" +
+            " and requires callers to handle or propagate InvalidIndexException")
+    int checkedIndex(int r, int c) throws InvalidIndexException {
+        if (r < 0 || r >= this.rows || c < 0 || c >= this.cols) {
+            throw new InvalidIndexException(
+                    "Index out of bounds: (" + r + ", " + c + ") for " + this.rows + "x" + this.cols
+            );
+        }
+        return r * this.cols + c;
+    }
+
+    /**
      * Returns the value at the given zero-based row and column indices.
      *
      * @param r zero-based row index
@@ -135,9 +157,10 @@ public final class Matrix {
      */
     @Contract(value = "_, _, _ -> new", pure = true)
     public static @NotNull Matrix of(int rows, int cols, float @NotNull ... values) {
-        if (values.length != rows * cols) {
+        long total = (long) rows * (long) cols;
+        if (values.length != total) {
             throw new IllegalArgumentException(
-                    "Size of values does not match matrix shape: " + values.length + " != " + (rows * cols)
+                    "Size of values does not match matrix shape: " + values.length + " != " + (total)
             );
         }
         Matrix matrix = new Matrix(rows, cols);
@@ -165,7 +188,7 @@ public final class Matrix {
      * Checks whether this matrix is element-wise equal to {@code other} within
      * the given absolute tolerance {@code tol}.
      *
-     * @param other the matrix to compare against (maybe {@code null})
+     * @param other the matrix to compare against (may be {@code null})
      * @param tol   maximum allowed absolute difference per element (must be non-negative)
      * @return {@code true} if both matrices have identical dimensions and all corresponding
      * elements differ by at most {@code tol}; {@code false} otherwise
@@ -346,18 +369,58 @@ public final class Matrix {
 
         // Output takes the outer dimensions: (this.rows x other.cols)
         Matrix result = new Matrix(this.rows, other.cols);
-
-        for (int i = 0; i < this.rows; i++) {
-            for (int j = 0; j < other.cols; j++) {
-                // Dot product of row i from this matrix and column j from other matrix
-                float sum = 0;
-                for (int k = 0; k < other.rows; k++) {
-                    sum += this.data[this.index(i, k)] * other.data[other.index(k, j)];
+        try{
+            for (int i = 0; i < this.rows; i++) {
+                for (int j = 0; j < other.cols; j++) {
+                    // Dot product of row i from this matrix and column j from other matrix
+                    float sum = 0;
+                    for (int k = 0; k < other.rows; k++) {
+                        sum += this.data[this.checkedIndex(i, k)] * other.data[other.checkedIndex(k, j)];
+                    }
+                    result.data[result.checkedIndex(i, j)] = sum;
                 }
-                result.data[result.index(i, j)] = sum;
             }
         }
+        catch (InvalidIndexException e) {
+            throw new IllegalStateException("Unexpected out-of-bounds loop index", e);
+        }
         return result;
+    }
+
+    /**
+     * Computes a fast matrix multiplication of this matrix ({@code m x p}) and
+     * {@code other} ({@code p x n}), accumulating products into {@code result}
+     * ({@code m x n}) using {@code i -> k -> j} loop ordering for contiguous
+     * row-major memory access.
+     *
+     * <p>The caller must ensure {@code result} is zero-initialized before calling
+     * if accumulating into an existing matrix, and that all dimension and index
+     * preconditions hold.
+     *
+     * @param other  right-hand matrix with dimensions {@code p x n}
+     * @param result destination matrix with dimensions {@code m x n}
+     * @since 0.1.1
+     */
+    @Dangerous("Assumes this.cols == other.rows, result is sized rows x other.cols, and loop bounds are valid")
+    public void matMulFast(@NotNull Matrix other,@NotNull Matrix result) {
+        final int m = this.rows;
+        final int n = other.cols;
+        final int p = other.rows; // == this.cols
+
+        // Zero result first if accumulating (+=), or compute directly when overwriting
+        for (int i = 0; i < m; i++) {
+            final int thisRowBase = i * p;
+            final int resRowBase = i * n;
+
+            for (int k = 0; k < p; k++) {
+                final float aVal = this.data[thisRowBase + k];
+                final int otherRowBase = k * n;
+
+                for (int j = 0; j < n; j++) {
+                    result.data[resRowBase + j] += aVal * other.data[otherRowBase + j];
+                }
+            }
+        }
     }
 
     /**
@@ -383,10 +446,15 @@ public final class Matrix {
         }
 
         Matrix result = new Matrix(this.rows, this.cols);
-        for (int i = 0; i < this.rows; i++) {
-            for (int j = 0; j < this.cols; j++) {
-                result.data[index(i, j)] = this.data[index(i, j)] +  rowVec.data[j];
+        try {
+            for (int i = 0; i < this.rows; i++) {
+                for (int j = 0; j < this.cols; j++) {
+                    result.data[result.checkedIndex(i, j)] = this.data[this.checkedIndex(i, j)] + rowVec.data[j];
+                }
             }
+        }
+        catch (InvalidIndexException e) {
+            throw new IllegalStateException("Unexpected out-of-bounds loop index", e);
         }
         return result;
     }
@@ -410,13 +478,18 @@ public final class Matrix {
         float data = 0.0f;
 
         // Loop column-by-column (i = col), summing down every row (j = row)
-        for (int i = 0; i < this.cols; i++) {
-            for (int j = 0; j < this.rows; j++) {
-                // index(row, col) -> row is j, col is i
-                data += this.data[index(j, i)];
+        try {
+            for (int i = 0; i < this.cols; i++) {
+                for (int j = 0; j < this.rows; j++) {
+                    // index(row, col) -> row is j, col is i
+                    data += this.data[this.checkedIndex(j, i)];
+                }
+                result.data[i] = data;
+                data = 0;
             }
-            result.data[i] = data;
-            data = 0;
+        }
+        catch (InvalidIndexException e) {
+            throw new IllegalStateException("Unexpected out-of-bounds loop index", e);
         }
         return result;
     }
@@ -446,11 +519,16 @@ public final class Matrix {
         int index = 0;
 
         // Scan remaining columns; strict '>' keeps the first index on ties
-        for (int i = 1; i < this.cols; i++) {
-            if (this.data[index(row, i)] > max) {
-                max = this.data[index(row, i)];
-                index = i;
+        try {
+            for (int i = 1; i < this.cols; i++) {
+                if (this.data[this.checkedIndex(row, i)] > max) {
+                    max = this.data[this.checkedIndex(row, i)];
+                    index = i;
+                }
             }
+        }
+        catch (InvalidIndexException e) {
+            throw new IllegalStateException("Unexpected out-of-bounds loop index", e);
         }
         return index;
     }

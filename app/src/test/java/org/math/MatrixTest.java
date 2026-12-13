@@ -55,6 +55,19 @@ class MatrixTest {
     }
 
     @Test
+    void checkedIndex_validAndOutOfBounds() throws InvalidIndexException {
+        Matrix m = Matrix.of(2, 3, 1.0f, 2.0f, 3.0f, 4.0f, 5.0f, 6.0f);
+
+        assertEquals(0, m.checkedIndex(0, 0));
+        assertEquals(5, m.checkedIndex(1, 2));
+
+        assertThrows(InvalidIndexException.class, () -> m.checkedIndex(-1, 0));
+        assertThrows(InvalidIndexException.class, () -> m.checkedIndex(0, -1));
+        assertThrows(InvalidIndexException.class, () -> m.checkedIndex(2, 0));
+        assertThrows(InvalidIndexException.class, () -> m.checkedIndex(0, 3));
+    }
+
+    @Test
     void zeros_createsZeroMatrix() {
         Matrix expected = Matrix.of(2, 3, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f);
         Matrix actual = Matrix.zeros(2, 3);
@@ -495,6 +508,34 @@ class MatrixTest {
     }
 
     @Test
+    void matMulFast_matchesIndependentReferenceDotProduct() {
+        Matrix a = Matrix.of(
+                3, 2,
+                1.0f, -2.0f,
+                0.5f, 4.0f,
+                -3.0f, 1.5f
+        );
+        Matrix b = Matrix.of(
+                2, 3,
+                2.0f, 0.0f, -1.0f,
+                3.0f, -0.5f, 4.0f
+        );
+        Matrix expected = Matrix.of(
+                3, 3,
+                -4.0f, 1.0f, -9.0f,
+                13.0f, -2.0f, 15.5f,
+                -1.5f, -0.75f, 9.0f
+        );
+        Matrix result = new Matrix(3, 3);
+
+        a.matMulFast(b, result);
+
+        assertMatrixEquals(expected, result, 1e-5f);
+    }
+
+
+
+    @Test
     void addRowVector_broadcastsAcrossRowsAndValidatesShape() {
         Matrix matrix = Matrix.of(
                 3, 4,
@@ -603,5 +644,124 @@ class MatrixTest {
         // Out-of-bounds row indices
         assertThrows(IndexOutOfBoundsException.class, () -> logits.argmax(-1));
         assertThrows(IndexOutOfBoundsException.class, () -> logits.argmax(3));
+    }
+
+    @Test
+    void matMulFast_squareMatrices_computesExpectedProduct() {
+        Matrix a = Matrix.of(
+                2, 2,
+                1.0f, 2.0f,
+                3.0f, 4.0f
+        );
+        Matrix b = Matrix.of(
+                2, 2,
+                5.0f, 6.0f,
+                7.0f, 8.0f
+        );
+        Matrix expected = Matrix.of(
+                2, 2,
+                19.0f, 22.0f,
+                43.0f, 50.0f
+        );
+        Matrix result = new Matrix(2, 2);
+
+        a.matMulFast(b, result);
+
+        assertMatrixEquals(expected, result, 1e-5f);
+    }
+
+    @Test
+    void matMulFast_rectangularMatrices_handlesNonSquareDimensions() {
+        // (2 x 3) * (3 x 4) -> (2 x 4)
+        Matrix a = Matrix.of(
+                2, 3,
+                1.0f, 0.0f, 2.0f,
+                -1.0f, 3.0f, 1.0f
+        );
+        Matrix b = Matrix.of(
+                3, 4,
+                3.0f, 1.0f, 2.0f, 0.0f,
+                0.0f, 4.0f, 1.0f, 2.0f,
+                1.0f, 2.0f, 0.0f, 5.0f
+        );
+        Matrix expected = Matrix.of(
+                2, 4,
+                5.0f, 5.0f, 2.0f, 10.0f,
+                -2.0f, 13.0f, 1.0f, 11.0f
+        );
+        Matrix result = new Matrix(2, 4);
+
+        a.matMulFast(b, result);
+
+        assertMatrixEquals(expected, result, 1e-5f);
+    }
+
+    @Test
+    void matMulFast_accumulatesWhenResultIsNotZeroed() {
+        Matrix a = Matrix.of(
+                2, 2,
+                1.0f, 2.0f,
+                0.0f, 1.0f
+        );
+        Matrix b = Matrix.of(
+                2, 2,
+                2.0f, 3.0f,
+                4.0f, 5.0f
+        );
+        Matrix result = Matrix.of(
+                2, 2,
+                1.0f, 1.0f,
+                1.0f, 1.0f
+        );
+        Matrix expected = Matrix.of(
+                2, 2,
+                11.0f, 14.0f,
+                5.0f, 6.0f
+        );
+
+        a.matMulFast(b, result);
+
+        assertMatrixEquals(expected, result, 1e-5f);
+    }
+
+    @Test
+    void matMulFast_zeroMatrixInput_producesZeros() {
+        Matrix a = Matrix.of(
+                2, 3,
+                1.0f, 2.0f, 3.0f,
+                4.0f, 5.0f, 6.0f
+        );
+        Matrix zeroB = new Matrix(3, 2);
+        Matrix expected = new Matrix(2, 2);
+        Matrix result = new Matrix(2, 2);
+
+        a.matMulFast(zeroB, result);
+
+        assertMatrixEquals(expected, result, 1e-5f);
+    }
+
+    @Test
+    @SuppressWarnings("all")
+    void equals_nanAndInfinities_matchesFloatCompareSemantics() {
+        Matrix nanA = Matrix.of(2, 2, Float.NaN, 1.0f, 2.0f, 3.0f);
+        Matrix nanB = Matrix.of(2, 2, Float.NaN, 1.0f, 2.0f, 3.0f);
+        Matrix nonNan = Matrix.of(2, 2, 0.0f, 1.0f, 2.0f, 3.0f);
+
+        // Float.compare treats NaN == NaN for equals(), unlike '=='
+        assertEquals(nanA, nanA);
+        assertEquals(nanA, nanB);
+        assertEquals(nanA.hashCode(), nanB.hashCode());
+        assertNotEquals(nanA, nonNan);
+
+        Matrix posInfA = Matrix.of(2, 2, Float.POSITIVE_INFINITY, 1.0f, Float.NEGATIVE_INFINITY, 3.0f);
+        Matrix posInfB = Matrix.of(2, 2, Float.POSITIVE_INFINITY, 1.0f, Float.NEGATIVE_INFINITY, 3.0f);
+        Matrix swappedInf = Matrix.of(2, 2, Float.NEGATIVE_INFINITY, 1.0f, Float.POSITIVE_INFINITY, 3.0f);
+        Matrix finite = Matrix.of(2, 2, Float.MAX_VALUE, 1.0f, -Float.MAX_VALUE, 3.0f);
+
+        assertEquals(posInfA, posInfA);
+        assertEquals(posInfA, posInfB);
+        assertEquals(posInfA.hashCode(), posInfB.hashCode());
+        assertNotEquals(posInfA, swappedInf);
+        assertNotEquals(posInfA, finite);
     }
 }
